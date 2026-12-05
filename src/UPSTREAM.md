@@ -119,6 +119,9 @@ marked with `PLATFORM_N64` / `N64`.
   on by default, `n64_set_fps_limit`).
 - `game/actors.c` (`checkavailweapon`): on the N64, a weapon out of ammo gives way to the
   one held before it (`n64_track_weapon`), not to the first of the weapon order with ammo.
+- `game/actors.c` (`movestandables`, `CRANE`): Chocolate Duke3D lost the move of the
+  original (`IFMOVING`) in states 1 and 6 of the crane, which then never left its place
+  (E1L4, the crane over the conveyor belt: the level could not be finished). `ssp` again.
 - `game/game.c` (`animatesprites`): an actor's current action was recognized with
   `t4 > 10000`, which on the N64 (addresses 0x80xxxxxx, negative as `int32`) was never
   true: action frames (walking, dying...) were not applied. Now it checks that the address

@@ -1740,7 +1740,9 @@ void movestandables(void)
                     s->picnum = CRANE+1;
                     s->xvel += 8;
                 }
-                
+                // (Chocolate Duke3D lost the move of the original here and in
+                // state 6, IFMOVING: the crane of E1L4 never left its place.)
+                ssp(i,CLIPMASK0);
                 if(sect == t[1])
                     t[0]++;
             }
@@ -1842,7 +1844,7 @@ void movestandables(void)
                 if( s->xvel < 192 )
                     s->xvel += 8;
                 s->ang = getangle(msx[t[4]]-s->x,msy[t[4]]-s->y);
-                
+                ssp(i,CLIPMASK0);
                 if( ((s->x-msx[t[4]])*(s->x-msx[t[4]])+(s->y-msy[t[4]])*(s->y-msy[t[4]]) ) < (128*128) )
                     t[0]++;
             }
