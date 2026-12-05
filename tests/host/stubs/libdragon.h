@@ -145,6 +145,13 @@ bool mixer_ch_playing(int ch);
 void mixer_ch_set_vol(int ch, float lvol, float rvol);
 void mixer_ch_set_freq(int ch, float frequency);
 void mixer_ch_set_loop(int ch, bool loop);
+typedef float (*mixer_ramp_fn_t)(float start, float end, float u);
+float mixer_ramp_linear(float start, float end, float u);
+void mixer_ch_set_gain(int ch, float gain);
+void mixer_ch_set_vol_ramp(int ch, float lvol, float rvol, int duration);
+double mixer_ch_get_pos(int ch);
+int audio_get_frequency(void);
+void mixer_ch_set_gain_ramp(int ch, float gain, int duration, mixer_ramp_fn_t curve, int started_ago);
 
 #define TICKS_READ()                0u
 #define TICKS_DISTANCE(from, to)    ((int32_t)((to) - (from)))

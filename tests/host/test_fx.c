@@ -70,6 +70,12 @@ bool mixer_ch_playing(int ch) { return true; }
 void mixer_ch_set_vol(int ch, float lvol, float rvol) {}
 void mixer_ch_set_freq(int ch, float frequency) {}
 void mixer_ch_set_loop(int ch, bool loop) {}
+float mixer_ramp_linear(float start, float end, float u) { return start + (end - start) * u; }
+void mixer_ch_set_gain(int ch, float gain) {}
+void mixer_ch_set_vol_ramp(int ch, float lvol, float rvol, int duration) {}
+double mixer_ch_get_pos(int ch) { return 0; }
+int audio_get_frequency(void) { return 22050; }
+void mixer_ch_set_gain_ramp(int ch, float gain, int duration, mixer_ramp_fn_t curve, int started_ago) {}
 
 // The channel's sample buffer: fx_read appends into it.
 struct samplebuffer_s { uint8_t data[1 << 16]; int bytes; int bps; };
@@ -350,6 +356,9 @@ static void test_resident(void)
         }
         if (peak > limit ? fabsf(v.gain - (float)peak / limit) > 0.01f : v.gain != 1.0f)
             fail("case %d: gain %f for a peak of %d", k, v.gain, peak);
+        // The limiter's peak: after the scaling, as a fraction of full scale.
+        if (fabsf(v.peak - (float)min(peak, limit) / (bits == 8 ? 128 : 32768)) > 1.0f / 128)
+            fail("case %d: peak %f for a peak of %d", k, v.peak, peak);
         for (i = 0; i < total_length(&v) - (looped ? 0 : FX_TAIL_FADE); i++)
         {
             int s = bits == 8 ? (int8_t)(pcm[i] ^ 0x80) : (int16_t)(pcm[i*2] | (pcm[i*2+1] << 8));

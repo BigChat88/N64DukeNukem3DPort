@@ -16,6 +16,7 @@
  *    is stopped or is stolen (MV_Kill).
  * Looped sounds repeat the whole sample. Reverb is not implemented.
  */
+#include <math.h>
 #include <string.h>
 #include <libdragon.h>
 
@@ -85,14 +86,36 @@ typedef struct {
                                 // reads it straight from memory (see make_resident)
     float gain;                 // channel volume factor making up for the samples
                                 // scaled down to FX_PEAK
+    float peak;                 // highest sample, as a fraction of full scale
+    float level;                // peak at the output at its volume (fx_limit)
     int rate;                   // sample rate of the data, in Hz
+    float freq;                 // ... at which it plays (its pitch)
     int handle;                 // 0 when the voice is free
     int priority;
     uint32_t callbackval;
 } fx_voice_t;
 
+/*
+ * A sound the game stops (or a voice stolen for a new sound) fades out over
+ * FX_DECLICK samples instead of stopping where it is: Duke stops the
+ * previous sound of the same actor each time it plays one again (every shot
+ * of a weapon, see spritesound), and cutting a sound mid-waveform is a step,
+ * a click on every shot, which with several at once sounded like clipping.
+ * Each sound also fades in over as much (some start on a loud sample).
+ * The N64 Doom port found and fixed the same.
+ *
+ * The fading sound keeps its channel, and its slot here (the mixer and
+ * fx_read still read it), until the fade has been mixed: there are more
+ * slots (num_channels, one per channel) than voices the game may have
+ * playing (num_voices), so a new sound finds a free one meanwhile.
+ */
+#define FX_DECLICK         128  // output samples, as MIXER_DECLICK_SAMPLES (~6 ms)
+
 static fx_voice_t voices[FX_MAX_VOICES];
-static int num_voices;
+static int num_voices;          // sounds playing at most (the game's voices)
+static int num_channels;        // slots: the voices and the ones fading out
+static uint8_t fading[FX_MAX_VOICES];
+static double fade_pos[FX_MAX_VOICES];  // position of the sound when its fade began
 static int next_handle = 0;
 static int fx_installed = 0;
 static int total_volume = 255;  // FX_SetVolume, 0-255
@@ -427,7 +450,8 @@ static int parse_wav(fx_voice_t *v, const uint8_t *ptr)
 typedef struct {
     char magic[8];
     uint32_t rate;
-    uint16_t bits;
+    uint8_t bits;
+    uint8_t peak;               // highest sample after the scaling, out of 128
     uint16_t gain;              // channel volume factor, 8.8 fixed point (>= 1.0)
     uint32_t len;               // in samples
     uint32_t offset;            // of the samples in the file's buffer
@@ -445,6 +469,7 @@ static int parse_resident(fx_voice_t *v, const uint8_t *ptr)
     v->bits = r.bits;
     v->rate = r.rate;
     v->gain = r.gain / 256.0f;
+    v->peak = r.peak / 128.0f;
     v->resident = 1;
     return 1;
 }
@@ -508,7 +533,9 @@ static void make_resident(fx_voice_t *v, uint8_t *ptr, int looped)
         for (i = 0; i < len; i++)
             sample_put(data, v->bits, i, sample_get(data, v->bits, i) * limit / peak);
         r.gain = (peak * 256 + limit - 1) / limit;
+        peak = limit;
     }
+    r.peak = (peak * 128 + (v->bits == 8 ? 127 : 32767)) / (v->bits == 8 ? 128 : 32768);
     // What the RSP reads past the end: the start again for a loop, else
     // silence after a fade out (some sounds end on a loud sample: a click).
     if (looped)
@@ -533,6 +560,7 @@ static void make_resident(fx_voice_t *v, uint8_t *ptr, int looped)
     v->seg[0].data = data;
     v->seg[0].len = len;
     v->gain = r.gain / 256.0f;
+    v->peak = r.peak / 128.0f;
     v->resident = 1;
 }
 
@@ -542,6 +570,7 @@ static int parse_sound(fx_voice_t *v, uint8_t *ptr, int voc_first, int looped)
 {
     v->resident = 0;
     v->gain = FX_STREAM_GAIN;
+    v->peak = FX_PEAK / 128.0f;   // (fx_read scales them to it)
     if (parse_resident(v, ptr))
         return 1;
     if (voc_first ? !parse_voc(v, ptr) && !parse_wav(v, ptr)
@@ -573,7 +602,7 @@ static fx_voice_t *get_voice(int handle)
 
     if (handle <= 0)
         return NULL;
-    for (i = 0; i < num_voices; i++)
+    for (i = 0; i < num_channels; i++)
         if (voices[i].handle == handle)
             return &voices[i];
     return NULL;
@@ -584,36 +613,77 @@ static int voice_channel(const fx_voice_t *v)
     return v - voices;
 }
 
-// Stops a voice and reports it to the game (MV_Kill).
+// Stops a voice and reports it to the game (MV_Kill). Its sound fades out
+// (see FX_DECLICK).
 static void kill_voice(fx_voice_t *v)
 {
+    int ch = voice_channel(v);
     uint32_t callbackval = v->callbackval;
 
-    mixer_ch_stop(voice_channel(v));
+    if (mixer_ch_playing(ch))
+    {
+        mixer_ch_set_vol_ramp(ch, 0.0f, 0.0f, FX_DECLICK);
+        fading[ch] = 1;
+        fade_pos[ch] = mixer_ch_get_pos(ch);
+    }
     v->handle = 0;
     if (fx_callback)
         fx_callback(callbackval);
 }
 
+// The fade out of a slot has been mixed: its sound has played on for
+// FX_DECLICK output samples since (twice, for the margin), or looped back.
+static int fade_done(int ch)
+{
+    double moved = mixer_ch_get_pos(ch) - fade_pos[ch];
+    return moved < 0 || moved >= 2.0 * FX_DECLICK * voices[ch].freq / audio_get_frequency();
+}
+
+// A slot for a new sound: one silent, or done fading out; if every free one
+// is still fading (all the spare slots in use at once), one is cut.
+static fx_voice_t *free_slot(void)
+{
+    int i, cut = -1;
+
+    for (i = 0; i < num_channels; i++)
+    {
+        if (voices[i].handle)
+            continue;
+        if (!mixer_ch_playing(i) || (fading[i] && fade_done(i)))
+            break;
+        if (cut < 0)
+            cut = i;
+    }
+    if (i == num_channels)
+        i = cut;
+    if (i < 0)
+        return NULL;
+    mixer_ch_stop(i);
+    fading[i] = 0;
+    return &voices[i];
+}
+
 static fx_voice_t *alloc_voice(int priority)
 {
     fx_voice_t *lowest = NULL;
-    int i;
+    int i, playing = 0;
 
-    for (i = 0; i < num_voices; i++)
+    for (i = 0; i < num_channels; i++)
     {
         if (voices[i].handle == 0)
-            return &voices[i];
+            continue;
+        playing++;
         if (!lowest || voices[i].priority < lowest->priority)
             lowest = &voices[i];
     }
 
-    if (lowest && priority >= lowest->priority)
+    if (playing >= num_voices)
     {
+        if (!lowest || priority < lowest->priority)
+            return NULL;
         kill_voice(lowest);
-        return lowest;
     }
-    return NULL;
+    return free_slot();
 }
 
 // The sound effects at full volume drowned the music: the General MIDI
@@ -633,6 +703,47 @@ static fx_voice_t *alloc_voice(int priority)
 #define MIX_MASTER 2.0f
 #define FX_GAIN    0.12f
 
+/*
+ * Limiter. The mixer sums its channels and clips the sum at full scale: with
+ * many effects at once (gunfire, explosions, enemies) they crackled. Each
+ * voice knows its peak at the output (fx_voice_t.level: its loudest sample at
+ * its volume and the master's); while the voices playing add up to more than
+ * FX_HEADROOM of full scale, all of them are turned down by as much, with
+ * the mixer's per-channel gain (on top of their volume, which stays the
+ * game's). Weighed by level, not by the number of voices (the N64 Doom port
+ * scales by 1/sqrt of the voices playing): Duke keeps quiet ambient loops
+ * running, and those barely count. The room left above FX_HEADROOM is the
+ * music's. A sound that starts gets the gain at once; the others reach it
+ * over FX_ATTACK samples when it goes down (a step would click) and over
+ * FX_RELEASE when it goes back up (no pumping after each shot).
+ */
+#define FX_HEADROOM 0.7f
+#define FX_ATTACK   64          // ~3 ms at 22 kHz
+#define FX_RELEASE  2205        // ~100 ms
+
+static float fx_limit_gain = 1.0f;
+
+static void fx_limit(int fresh)
+{
+    float sum = 0.0f, g;
+    int i;
+
+    for (i = 0; i < num_channels; i++)
+        if (voices[i].handle)
+            sum += voices[i].level;
+    g = sum > FX_HEADROOM ? FX_HEADROOM / sum : 1.0f;
+
+    if (fresh >= 0)
+        mixer_ch_set_gain(fresh, g);
+    if (fabsf(g - fx_limit_gain) < 0.01f)
+        return;
+    for (i = 0; i < num_channels; i++)
+        if (voices[i].handle && i != fresh)
+            mixer_ch_set_gain_ramp(i, g, g < fx_limit_gain ? FX_ATTACK : FX_RELEASE,
+                                   mixer_ramp_linear, 0);
+    fx_limit_gain = g;
+}
+
 static void set_volume(fx_voice_t *v, int left, int right)
 {
     float scale = FX_GAIN * (float)total_volume / (255.0f * FX_MAX_LEVEL);
@@ -641,6 +752,7 @@ static void set_volume(fx_voice_t *v, int left, int right)
     scale *= v->gain;
     l = FX_MIX_VOLUME(left) * scale;
     r = FX_MIX_VOLUME(right) * scale;
+    v->level = v->peak * max(l, r) * MIX_MASTER;
 
     if (reverse_stereo)
         mixer_ch_set_vol(voice_channel(v), r, l);
@@ -651,7 +763,8 @@ static void set_volume(fx_voice_t *v, int left, int right)
 static void set_pitch(fx_voice_t *v, int pitchoffset)
 {
     uint32_t scale = PITCH_GetScale(pitchoffset);   // 16.16 fixed point
-    mixer_ch_set_freq(voice_channel(v), (float)v->rate * scale / 65536.0f);
+    v->freq = (float)v->rate * scale / 65536.0f;
+    mixer_ch_set_freq(voice_channel(v), v->freq);
 }
 
 // Common start of every Play function. The sound must already be parsed into
@@ -678,6 +791,7 @@ static int start_voice(const fx_voice_t *parsed, int looped, int pitchoffset,
     v->bits = parsed->bits;
     v->resident = parsed->resident;
     v->gain = parsed->gain;
+    v->peak = parsed->peak;
     v->rate = parsed->rate;
     v->priority = priority;
     v->callbackval = callbackval;
@@ -703,9 +817,13 @@ static int start_voice(const fx_voice_t *parsed, int looped, int pitchoffset,
         v->wave.read = fx_read;
     v->wave.ctx = v;
 
-    set_volume(v, left, right);
     mixer_ch_play(voice_channel(v), &v->wave);
+    // From silence: set_volume's mixer_ch_set_vol walks to the volume over
+    // MIXER_DECLICK_SAMPLES, a fade in (see FX_DECLICK).
+    mixer_ch_set_vol_ramp(voice_channel(v), 0.0f, 0.0f, 0);
+    set_volume(v, left, right);
     set_pitch(v, pitchoffset);
+    fx_limit(voice_channel(v));
 #ifdef N64_PROFILE
     sounds_started++;
 #endif
@@ -791,7 +909,7 @@ void n64_audio_poll(void)
     mixer_try_play();
 
     // Report the voices that reached their end.
-    for (i = 0; i < num_voices; i++)
+    for (i = 0; i < num_channels; i++)
     {
         if (voices[i].handle && !mixer_ch_playing(i))
         {
@@ -801,6 +919,7 @@ void n64_audio_poll(void)
                 fx_callback(callbackval);
         }
     }
+    fx_limit(-1);   // (voices ended, or moved: FX_Pan3D, FX_SetPan)
     PROF_END(PROF_AUDIO);
 }
 
@@ -844,25 +963,29 @@ int FX_Init(int SoundCard, int numvoices, int numchannels, int samplebits, unsig
     if (fx_installed)
         FX_Shutdown();
 
-    num_voices = max(1, min(min(numvoices, FX_MAX_VOICES), MIXER_MAX_CHANNELS - N64_MUSIC_CHANNELS - 1));
+    // As many slots to fade out in as there are voices, if the channels left
+    // by the music allow (8 voices: 7).
+    num_voices = max(1, min(min(numvoices, FX_MAX_VOICES), MIXER_MAX_CHANNELS - N64_MUSIC_CHANNELS - 2));
+    num_channels = min(2 * num_voices, MIXER_MAX_CHANNELS - N64_MUSIC_CHANNELS - 1);
     memset(voices, 0, sizeof(voices));
+    memset(fading, 0, sizeof(fading));
 
     calc_pan_table();   // (pitch.c's table is precomputed: no PITCH_Init)
 
     audio_init(mixrate, AUDIO_DEFAULT_LATENCY);
     if (!fx_bounce)
         fx_bounce = malloc_uncached(FX_BOUNCE_SIZE);
-    // Sound effects use channels [0, num_voices), the music synthesizer the
+    // Sound effects use channels [0, num_channels), the music synthesizer the
     // N64_MUSIC_CHANNELS after them, and the last one keeps the mixer from
     // ever being left with the effects alone (see below).
-    mixer_init(num_voices + N64_MUSIC_CHANNELS + 1);
+    mixer_init(num_channels + N64_MUSIC_CHANNELS + 1);
     mixer_set_vol(MIX_MASTER);
-    for (i = 0; i < num_voices; i++)
+    for (i = 0; i < num_channels; i++)
     {
         // Duke's samples are at most 22 kHz, and pitch shifts can double them.
         mixer_ch_set_limits(i, 16, 48000, 0);
     }
-    for (; i < num_voices + N64_MUSIC_CHANNELS; i++)
+    for (; i < num_channels + N64_MUSIC_CHANNELS; i++)
     {
         // Soundfont samples are recorded at up to 44.1 kHz and notes above
         // their root key play them faster. The channel's sample buffer grows
@@ -899,7 +1022,7 @@ int FX_Init(int SoundCard, int numvoices, int numchannels, int samplebits, unsig
 
 int n64_music_first_channel(void)
 {
-    return fx_installed ? num_voices : -1;
+    return fx_installed ? num_channels : -1;
 }
 
 int FX_Shutdown(void)
@@ -949,17 +1072,18 @@ void FX_SetReverbDelay(int delay) {}
 
 int FX_VoiceAvailable(int priority)
 {
-    int i;
+    int i, playing = 0;
     int lowest = -1;
 
-    for (i = 0; i < num_voices; i++)
+    for (i = 0; i < num_channels; i++)
     {
         if (voices[i].handle == 0)
-            return 1;
+            continue;
+        playing++;
         if (lowest < 0 || voices[i].priority < lowest)
             lowest = voices[i].priority;
     }
-    return lowest >= 0 && priority >= lowest;
+    return playing < num_voices || priority >= lowest;
 }
 
 int FX_EndLooping(int handle)
@@ -999,6 +1123,7 @@ int FX_SetFrequency(int handle, int frequency)
     if (!v)
         return FX_Warning;
     v->rate = frequency;
+    v->freq = frequency;
     mixer_ch_set_freq(voice_channel(v), frequency);
     return FX_Ok;
 }
@@ -1101,7 +1226,7 @@ int32_t FX_SoundsPlaying(void)
 {
     int i, n = 0;
 
-    for (i = 0; i < num_voices; i++)
+    for (i = 0; i < num_channels; i++)
         if (voices[i].handle)
             n++;
     return n;
@@ -1121,7 +1246,7 @@ int32_t FX_StopAllSounds(void)
 {
     int i;
 
-    for (i = 0; i < num_voices; i++)
+    for (i = 0; i < num_channels; i++)
         if (voices[i].handle)
             kill_voice(&voices[i]);
     return FX_Ok;
