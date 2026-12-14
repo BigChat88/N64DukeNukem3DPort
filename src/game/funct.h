@@ -415,7 +415,7 @@ extern void loadtmb(void );
 extern void compilecons(void );
 #if PLATFORM_N64
 int32_t CON_N64LabelValue(const char *name, int32_t def);
-extern int32_t n64_snowflake_pic;
+extern int32_t n64_snowflake_pic, n64_snowmaker_pic;
 #endif
 //#line "game.c" 6230
 extern void Startup(void );

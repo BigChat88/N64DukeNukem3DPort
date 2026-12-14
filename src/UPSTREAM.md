@@ -70,6 +70,8 @@ marked with `PLATFORM_N64` / `N64`.
   (`NWSNOW.CON`, the CON label `SNOWFLAKE`, read in `game/gamedef.c` after compiling) move
   straight, through openings into the next sector but never through walls, instead of with
   `clipmove`: as actors moved like monsters, the snow alone took up to ~60 ms per frame.
+  So do the invisible clouds that drop them (`SNOWMAKER`), except through openings whose
+  floor or ceiling is in the way.
 - `game/actors.c` (`movefta`): a sleeping enemy looks for the point near the player it
   checks starting from the player's sector, not its own, and the second, identical search
   is gone: each one went through every sector of the map (up to ~20 ms per frame in Life's

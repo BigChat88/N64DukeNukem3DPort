@@ -7948,6 +7948,7 @@ void Startup(void)
    n64_boot_mark("compilecons");
    // Nuclear Winter's falling snow (NWSNOW.CON), or a map's: see movesprite.
    n64_snowflake_pic = CON_N64LabelValue("SNOWFLAKE", -1);
+   n64_snowmaker_pic = CON_N64LabelValue("SNOWMAKER", -1);
    {
        // The controller has no space bar: a dead player restarts with the
        // fire button too (ifhitspace in gamedef.c). USER.CON's quote 13,

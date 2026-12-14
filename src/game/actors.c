@@ -666,14 +666,42 @@ void hitradius( short i, int32_t  r, int32_t  hp1, int32_t  hp2, int32_t  hp3, i
  * straight: it can go into a sector next to its own through an opening (a
  * red wall), never through a solid wall, and it stays where it was if the
  * step would take it anywhere else. The z rules are movesprite's.
+ *
+ * The invisible clouds that drop them (SNOWMAKER) roam the same way, up to
+ * 33 of them (E2L4: 5 of their 8 ms per frame were clipmove). They take a new
+ * direction when something stops them. They do not go through an opening
+ * whose ceiling or floor is in the way, as clipmove would not let them: it
+ * would snow indoors.
  */
 int32_t n64_snowflake_pic = -1;
+int32_t n64_snowmaker_pic = -1;
 
-static int n64_move_snowflake(short spritenum, int32_t xchange, int32_t ychange, int32_t zchange)
+// Is the way from a sector into the next one, at x, y, open at height z?
+// (clipmove's test, with the distances movesprite gives it.)
+static int n64_opening_passes(short from, short to, int32_t x, int32_t y, int32_t z)
+{
+    if (!(sector[to].floorstat&1))
+    {
+        int32_t floorz = getflorzofslope(to, x, y);
+        if (floorz < getflorzofslope(from, x, y)-(1<<8) && z >= floorz-((4<<8)-1))
+            return 0;
+    }
+    if (!(sector[to].ceilingstat&1))
+    {
+        int32_t ceilz = getceilzofslope(to, x, y);
+        if (ceilz > getceilzofslope(from, x, y)+(1<<8) && z <= ceilz+((4<<8)-1))
+            return 0;
+    }
+    return 1;
+}
+
+static int n64_move_snow(short spritenum, int32_t xchange, int32_t ychange, int32_t zchange)
 {
     spritetype *s = &sprite[spritenum];
-    int32_t x = s->x + ((xchange*TICSPERFRAME)>>2);
-    int32_t y = s->y + ((ychange*TICSPERFRAME)>>2);
+    // (As far as clipmove goes: movesprite gives it the step <<11, of which it
+    // takes >>14.)
+    int32_t x = s->x + ((xchange*TICSPERFRAME)>>3);
+    int32_t y = s->y + ((ychange*TICSPERFRAME)>>3);
     int32_t daz;
     short sect = s->sectnum;
 
@@ -689,6 +717,10 @@ static int n64_move_snowflake(short spritenum, int32_t xchange, int32_t ychange,
                 sect = wal->nextsector;
                 break;
             }
+        if (sect >= 0 && s->picnum == n64_snowmaker_pic &&
+            !n64_opening_passes(s->sectnum, sect, x, y,
+                                s->z - ((tiles[s->picnum].dim.height*s->yrepeat)<<1)))
+            sect = -1;
         if (sect < 0)
             return 32768;           // (a wall: as clipmove would say)
     }
@@ -725,8 +757,9 @@ int movesprite(short spritenum, int32_t xchange, int32_t ychange, int32_t zchang
     }
 
 #if PLATFORM_N64
-    if (sprite[spritenum].picnum == n64_snowflake_pic && !bg && !(sprite[spritenum].cstat&257))
-        return n64_move_snowflake(spritenum, xchange, ychange, zchange);
+    if ((sprite[spritenum].picnum == n64_snowflake_pic || sprite[spritenum].picnum == n64_snowmaker_pic) &&
+        !bg && !(sprite[spritenum].cstat&257))
+        return n64_move_snow(spritenum, xchange, ychange, zchange);
 #endif
 
     dasectnum = sprite[spritenum].sectnum;

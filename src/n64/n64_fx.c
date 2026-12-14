@@ -493,23 +493,32 @@ static inline void sample_put(uint8_t *data, int bits, uint32_t i, int s)
     }
 }
 
-// Turns the parsed file at ptr into a resident one, when it can: a single
-// block of samples in memory (not streamed from ROM). looped: the game plays
-// it in a loop (no fade at its end).
+// Turns the parsed file at ptr into a resident one, when it can: samples in
+// memory (not streamed from ROM). looped: the game plays it in a loop (no
+// fade at its end). The blocks of a file that has several are joined: one in
+// six of Duke's VOCs is cut every 16 KB (the wind, the fire, the rain...), and
+// a sound that is not resident makes the mixer split its work for all the
+// channels into rounds of 126 samples instead of 512.
 static void make_resident(fx_voice_t *v, uint8_t *ptr, int looped)
 {
     fx_resident_t r;
     uint32_t from, to, bytes, keep, len, i;
-    int bps = v->bits / 8, peak = 0, limit = v->bits == 8 ? FX_PEAK : FX_PEAK << 8;
+    int n, bps = v->bits / 8, peak = 0, limit = v->bits == 8 ? FX_PEAK : FX_PEAK << 8;
     uint8_t *data;
 
-    if (v->numseg != 1 || !v->seg[0].data)
-        return;
+    len = 0;
+    for (n = 0; n < v->numseg; n++)
+    {
+        // (The blocks come in the order of the file: joining them only ever
+        // moves samples back.)
+        if (!v->seg[n].data)
+            return;
+        len += v->seg[n].len;
+    }
     // (The 16 byte boundary in memory: the game's cache only aligns the file
     // itself to 8 bytes or less, so an offset within it does not do.)
     from = v->seg[0].data - ptr;
     to = (((uintptr_t)ptr + from) & ~(uintptr_t)15) - (uintptr_t)ptr;
-    len = v->seg[0].len;
     bytes = len * bps;
     data = ptr + to;
     // The end: back to the last cache line of its own (data + bytes, before
@@ -518,6 +527,10 @@ static void make_resident(fx_voice_t *v, uint8_t *ptr, int looped)
     keep = (((uintptr_t)ptr + from + bytes) & ~(uintptr_t)15) - FX_OVERREAD - (uintptr_t)data;
     if ((int32_t)to < (int32_t)sizeof(r) || (int32_t)keep < 2 * FX_TAIL_FADE * bps)
         return;
+    // (Only from here on does the file change: it must stay as it is if it
+    // cannot be made resident.)
+    for (n = 1, i = v->seg[0].len * bps; n < v->numseg; i += v->seg[n].len * bps, n++)
+        memmove(ptr + from + i, v->seg[n].data, v->seg[n].len * bps);
     memmove(data, ptr + from, keep);
     len = keep / bps;
 
@@ -560,6 +573,7 @@ static void make_resident(fx_voice_t *v, uint8_t *ptr, int looped)
     r.offset = to;
     memcpy(ptr, &r, sizeof(r));
 
+    v->numseg = 1;
     v->seg[0].data = data;
     v->seg[0].len = len;
     v->gain = r.gain / 256.0f;

@@ -307,11 +307,11 @@ static void test_resident(void)
     fx_voice_t v;
     int i, k;
 
-    // 8-bit VOC (samples at offset 32), 8-bit WAV (44), 16-bit WAV (44); the
-    // last case plays looped.
-    for (k = 0; k < 4; k++)
+    // 8-bit VOC (samples at offset 32), 8-bit WAV (44), 16-bit WAV (44), the
+    // 8-bit WAV looped, and a VOC in two blocks (joined), once and looped.
+    for (k = 0; k < 6; k++)
     {
-        int bits = k == 2 ? 16 : 8, bytes = k == 2 ? 3000 : 3001, looped = k == 3;
+        int bits = k == 2 ? 16 : 8, bytes = k == 2 ? 3000 : 3001, looped = k == 3 || k == 5;
         int len = bytes / (bits / 8), peak = 0, limit = bits == 8 ? FX_PEAK : FX_PEAK << 8;
         int32_t from;
 
@@ -327,6 +327,11 @@ static void test_resident(void)
             memcpy(file + 32, pcm, bytes);
             from = 32;
         }
+        else if (k >= 4)
+        {
+            make_voc(file, pcm, bytes, 1777);
+            from = 32;
+        }
         else
         {
             make_wav(file, bits, 11025, pcm, bytes, 0, 0);
@@ -338,7 +343,7 @@ static void test_resident(void)
             if (abs(s) > peak) peak = abs(s);
         }
 
-        if (!parse_sound(&v, file, k == 0, looped) || !v.resident)
+        if (!parse_sound(&v, file, k == 0 || k >= 4, looped) || !v.resident)
             fail("case %d: not made resident", k);
         if ((uintptr_t)v.seg[0].data & 15)
             fail("case %d: samples not 16 byte aligned in memory", k);
@@ -378,17 +383,23 @@ static void test_resident(void)
     }
 }
 
-// A VOC whose samples are in several blocks stays on the fx_read path.
+// What cannot be made resident stays on the fx_read path: a sound streamed
+// from ROM, or one too short for the fade and the RSP's overread (its blocks
+// must then be left as they are in the file).
 static void test_not_resident(void)
 {
-    static uint8_t pcm[5000], file[8192];
+    static uint8_t pcm[5000], file[8192], copy[8192];
     fx_voice_t v;
 
     make_pcm(pcm, sizeof(pcm), 20);
-    make_voc(file, pcm, 5000, 1777);
+    make_voc(file, pcm, 120, 50);
+    memcpy(copy, file, sizeof(copy));
     if (!parse_sound(&v, file, 1, 0) || v.resident)
-        fail("a two-block VOC was made resident");
-    check_8bit(&v, pcm, 5000);
+        fail("a sound of 120 samples was made resident");
+    if (v.numseg != 2 || memcmp(copy, file, sizeof(copy)) != 0)
+        fail("a sound left out of it was changed");
+    check_8bit(&v, pcm, 120);
+    make_voc(file, pcm, 5000, 1777);
     if (!parse_sound(&v, (uint8_t *)on_rom(file, 6000), 1, 0) || v.resident)
         fail("a sound streamed from ROM was made resident");
 }
