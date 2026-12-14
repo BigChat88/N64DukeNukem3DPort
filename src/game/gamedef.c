@@ -1777,6 +1777,13 @@ void loadefs(char  *filenam, char  *mptr, int readfromGRP)
 		// FIX_00062: Better support and identification for GRP and CON files for 1.3/1.3d/1.4/1.5
 		if( ud.conSize[0] == 16208 && labelcnt == 1794 && conVersion == 15)
 			conVersion = 14;
+#if PLATFORM_N64
+		// Version 1.4's scripts with the fifth episode (tools/plugnpray.py) do
+		// not have that size: the GRP tells. (Else the check below would wait
+		// for a key.)
+		if (volume_names[4][0] && getGRPcrc32(0)==CRC_BASE_GRP_PLUTONIUM_14)
+			conVersion = 14;
+#endif
 		printf("Con version: Looks like v%d\n", conVersion);
 
 			// FIX_00022: Automatically recognize the shareware grp (v1.3) + full version (1.3d) +
@@ -1871,7 +1878,8 @@ uint8_t  dodge(spritetype *s)
 
 short furthestangle(short i,short angs)
 {
-    short j, hitsect,hitwall,hitspr,furthest_angle, angincs;
+    short hitsect,hitwall,hitspr,furthest_angle = 0, angincs;
+    int32_t j;      // (a short wrapped around, for ever, with an angle over 30719)
     int32_t hx, hy, hz, d, greatestd;
     spritetype *s = &sprite[i];
 
@@ -1901,7 +1909,8 @@ short furthestangle(short i,short angs)
 
 short furthestcanseepoint(short i,spritetype *ts,int32_t *dax,int32_t *day)
 {
-    short j, hitsect,hitwall,hitspr, angincs;
+    short hitsect,hitwall,hitspr, angincs;
+    int32_t j;
     int32_t hx, hy, hz, d, da;//, d, cd, ca,tempx,tempy,cx,cy;
     spritetype *s = &sprite[i];
 

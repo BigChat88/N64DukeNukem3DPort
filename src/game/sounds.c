@@ -46,6 +46,10 @@ Prepared for public release: 03/21/2003 - Charlie Wiederhold, 3D Realms
 
 #define LOUDESTVOLUME 150
 
+#ifdef N64
+extern int n64_fx_ended_voice;      // n64_fx.c: the voice TestCallBack is called for
+#endif
+
 int32_t backflag,numenvsnds;
 
 /*
@@ -327,7 +331,7 @@ int xyzsound(short num,short i,int32_t x,int32_t y,int32_t z)
 {
     int32_t sndist, cx, cy, cz, j,k;
     short pitche,pitchs,cs;
-    int voice, sndang, ca, pitch;
+    int voice, sndang, ca, pitch, pitchrange;
 	
     if( num >= NUM_SOUNDS ||
         FXDevice == NumSoundCards ||
@@ -368,13 +372,16 @@ int xyzsound(short num,short i,int32_t x,int32_t y,int32_t z)
 
     pitchs = soundps[num];
     pitche = soundpe[num];
-    cx = klabs(pitche-pitchs);
+    // (The original kept this in cx, the listener's position, which the line
+    // of sight and the direction below still need: every sound started
+    // panned to the wrong side until pan3dsound put it right.)
+    pitchrange = klabs(pitche-pitchs);
 
-    if(cx)
+    if(pitchrange)
     {
         if( pitchs < pitche )
-             pitch = pitchs + ( rand()%cx );
-        else pitch = pitche + ( rand()%cx );
+             pitch = pitchs + ( rand()%pitchrange );
+        else pitch = pitche + ( rand()%pitchrange );
     }
     else pitch = pitchs;
 
@@ -404,7 +411,17 @@ int xyzsound(short num,short i,int32_t x,int32_t y,int32_t z)
 
     if( Sound[num].num > 0 && PN != MUSICANDSFX )
     {
+#ifdef N64
+        // This actor's, not the last one started.
+        for(k=0;k<Sound[num].num && SoundOwner[num][k].i != i;k++);
+        if( k < Sound[num].num )
+        {
+            FX_StopSound(SoundOwner[num][k].voice);
+            testcallback(num);
+        }
+#else
         if( SoundOwner[num][0].i == i ) stopsound(num);
+#endif
         else if( Sound[num].num > 1 ) stopsound(num);
         else if( badguy(&sprite[i]) && sprite[i].extra <= 0 ) stopsound(num);
     }
@@ -419,6 +436,11 @@ int xyzsound(short num,short i,int32_t x,int32_t y,int32_t z)
         sndang = 2048 + ca - getangle(cx-x,cy-y);
         sndang &= 2047;
     }
+
+    // (Checked after taking the lock below, each refused loop kept one: the
+    // sound stayed in the cache for good, and after 55 of them the lock, a
+    // byte, went round to 0, free, with the sound playing.)
+    if( (soundm[num]&1) && Sound[num].num > 0 ) return -1;
 
     if(Sound[num].ptr == 0) { if( loadsound(num) == 0 ) return 0; }
     else
@@ -436,8 +458,6 @@ int xyzsound(short num,short i,int32_t x,int32_t y,int32_t z)
     if( soundm[num]&1 )
     {
         uint16_t start;
-
-        if(Sound[num].num > 0) return -1;
 
         start = VOC_DATA_OFFSET(Sound[num].ptr);
 
@@ -620,7 +640,15 @@ void pan3dsound(void)
             default:
                 if( sndist > 31444 && PN != MUSICANDSFX)
                 {
+#ifdef N64
+                    // This one, not the last one started (which takes its
+                    // place in the list: k again).
+                    FX_StopSound(SoundOwner[j][k].voice);
+                    testcallback(j);
+                    k--;
+#else
                     stopsound(j);
+#endif
                     continue;
                 }
         }
@@ -635,6 +663,59 @@ void pan3dsound(void)
     }
 }
 
+#ifdef N64
+/*
+ * The original only knew that one of the instances of sound num had ended,
+ * and took the last one off the list, whichever it was, even for a sound that
+ * was never on it (sound(), the menus'). And stopsound() did it twice: once
+ * in the callback of FX_StopSound, once by itself. The instances left went
+ * on playing unknown to the game (not panned, not stopped, started again)
+ * and, with the lock dropped too, from memory the cache could take back; a
+ * lock that had aged to 1 even went to 0 (free) with the sound still pointing
+ * there. Here the voice that ended is known: exactly that one goes.
+ */
+static void n64_sound_ended(short num, short k)
+{
+    short i = SoundOwner[num][k].i, last = Sound[num].num - 1;
+
+    if( i >= 0 && (soundm[num]&16) == 0 && PN == MUSICANDSFX && sector[SECT].lotag < 3 && SLT < 999 )
+        hittype[i].temp_data[0] = 0;
+    SoundOwner[num][k] = SoundOwner[num][last];
+    SoundOwner[num][last].i = -1;
+    Sound[num].num--;
+}
+
+void TestCallBack(int32_t num)
+{
+    short k;
+
+    if(num < 0)
+    {
+        if(lumplockbyte[-num] >= 200)
+            lumplockbyte[-num]--;
+        return;
+    }
+    for(k=0;k<Sound[num].num;k++)
+        if(SoundOwner[num][k].voice == n64_fx_ended_voice)
+        {
+            n64_sound_ended(num,k);
+            break;
+        }
+    if(Sound[num].lock >= 200)
+        Sound[num].lock--;
+}
+
+// After FX_StopSound, whose callback has done all of it: only makes sure that
+// no instance that is not playing stays on the list.
+void testcallback(uint32_t num)
+{
+    short k;
+
+    for(k=Sound[num].num-1;k>=0;k--)
+        if(!FX_SoundActive(SoundOwner[num][k].voice))
+            n64_sound_ended(num,k);
+}
+#else
 void TestCallBack(int32_t num)
 {
     short tempi,tempj,tempk;
@@ -680,6 +761,7 @@ void testcallback(uint32_t num)
 //    STUBBED("wtf?");
     TestCallBack(num);
 }
+#endif
 
 
 void clearsoundlocks(void)

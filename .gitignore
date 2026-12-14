@@ -17,6 +17,7 @@ output/*
 # Bring your own Duke Nukem 3D files; see gamedata/README.md.
 gamedata/*
 !gamedata/README.md
+/duketm/
 
 # --- prebuilt game / host tools: built by `make engine` and
 # tools/vendor/bin/build-tools.sh, or taken from a GitHub Release ---

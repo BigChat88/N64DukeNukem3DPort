@@ -117,11 +117,27 @@ marked with `PLATFORM_N64` / `N64`.
   `save:/settings.dat`, written when the menus change page or close and something changed
   (`CONFIG_N64PollSettings`, after each `menus()`). The Video setup adds FPS LIMIT (30 fps,
   on by default, `n64_set_fps_limit`).
+- A fifth episode (`MAXVOLUMES` in `game/duke3d.h`: `game/global.c`, `game/gamedef.c`,
+  `game/menues.c`, `game/game.c`): Plug 'N' Pray, which `tools/plugnpray.py` adds to the base
+  GRP. It exists if the scripts name it (`volume_names[4]`): then the episode menu has it,
+  version 1.4 is recognized in spite of the longer scripts, and `dobonus` ends it with a
+  screen of its own.
 - `game/actors.c` (`checkavailweapon`): on the N64, a weapon out of ammo gives way to the
   one held before it (`n64_track_weapon`), not to the first of the weapon order with ammo.
 - `game/actors.c` (`movestandables`, `CRANE`): Chocolate Duke3D lost the move of the
   original (`IFMOVING`) in states 1 and 6 of the crane, which then never left its place
   (E1L4, the crane over the conveyor belt: the level could not be finished). `ssp` again.
+- `game/sounds.c`: `xyzsound` kept the pitch range in `cx`, the listener's position, which
+  it still used afterwards: sounds started panned to the wrong side. A loop refused because
+  it was already playing no longer keeps a lock on its sound. On the N64 the callback knows
+  which voice ended (`n64_fx_ended_voice`), so exactly that instance leaves the list, once:
+  the original took off the last one, and `stopsound` did it twice.
+- `game/config.c` (`readsavenames`): a save of another version was left open, with its
+  40-50 KB in memory.
+- `game/gamedef.c` (`furthestangle`, `furthestcanseepoint`): the angle is counted in an
+  `int32_t`; a `short` wrapped around without end with large angles.
+- `engine/filesystem.c`: `kopen4load` read before its table with every slot taken, `kread`
+  past the end asked for a negative length and `SEEK_END` ignored the offset.
 - `game/game.c` (`animatesprites`): an actor's current action was recognized with
   `t4 > 10000`, which on the N64 (addresses 0x80xxxxxx, negative as `int32`) was never
   true: action frames (walking, dying...) were not applied. Now it checks that the address

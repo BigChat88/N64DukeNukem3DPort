@@ -784,10 +784,14 @@ static void n64_dfwrite_hittype(FILE *fil)
  */
 static void n64_save_slot(int x)
 {
-    if (ud.savegame[x][0] == 0)
+    int named = ud.savegame[x][0] != 0;
+
+    if (!named)
         sprintf(&ud.savegame[x][0], "DUKE%d", x + 1);
-    saveplayer(x);
-    lastsavedpos = x;
+    if (saveplayer(x) == 0)
+        lastsavedpos = x;
+    else if (!named)
+        ud.savegame[x][0] = 0;      // (nothing there: the slot stays empty)
     ps[myconnectindex].gm = MODE_GAME;
     if (ud.multimode < 2 && ud.recstat != 2)
     {
@@ -2561,9 +2565,10 @@ else
 
 #if PLATFORM_N64
         case 100: // Title menu
-            if (n64_addon_grp()) // add-on ROM: only its episodes
+            // Add-on ROM: only its episodes. Base game with a fifth one: all.
+            if (n64_addon_grp() || volume_names[4][0])
             {
-                int vols[4], nvols = n64_addon_volumes(vols);
+                int vols[MAXVOLUMES], nvols = n64_addon_volumes(vols);
 
                 if (nvols == 1)
                 {
@@ -2786,7 +2791,7 @@ else
             else if(x == -1)
             {
 #if PLATFORM_N64
-                int vols[4];
+                int vols[MAXVOLUMES];
                 if (n64_addon_grp() && n64_addon_volumes(vols) == 1)     // (no episode menu)
                 {
                     if(ps[myconnectindex].gm&MODE_GAME) cmenu(50);
@@ -5270,12 +5275,13 @@ static int n64_level_is_final(void)
 }
 
 /*
- * The episodes of an add-on ROM: those whose first map is in the ROM (the
+ * The episodes of an add-on ROM, or of the base game's with the fifth
+ * episode (tools/plugnpray.py): those whose first map is in the ROM (the
  * base GRP is trimmed to the add-on's episodes, see tools/addon_base.py).
  */
 int n64_addon_volumes(int *vols)
 {
-    static int cached[4], count = -1;
+    static int cached[MAXVOLUMES], count = -1;
     int v, fh;
 
     if (count < 0)
@@ -5288,9 +5294,9 @@ int n64_addon_volumes(int *vols)
             char *p = list;
             kread(fh, list, min(kfilelength(fh), (int32_t)sizeof(list) - 1));
             kclose(fh);
-            while (*p && count < 4)
+            while (*p && count < MAXVOLUMES)
             {
-                if (*p >= '0' && *p <= '3')
+                if (*p >= '0' && *p < '0' + MAXVOLUMES)
                     cached[count++] = *p - '0';
                 p++;
             }
@@ -5301,7 +5307,7 @@ int n64_addon_volumes(int *vols)
             }
         }
         // Else: those whose first map is in the ROM.
-        for (v = 0; v < 4; v++)
+        for (v = 0; v < MAXVOLUMES; v++)
             if (level_file_names[v*11][0] && (fh = kopen4load(level_file_names[v*11], 1)) != -1)
             {
                 kclose(fh);

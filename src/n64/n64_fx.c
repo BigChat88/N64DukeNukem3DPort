@@ -121,6 +121,7 @@ static int fx_installed = 0;
 static int total_volume = 255;  // FX_SetVolume, 0-255
 static int reverse_stereo = 0;
 static void (*fx_callback)(int32_t) = NULL;
+int n64_fx_ended_voice = 0;     // the voice fx_callback is called for (sounds.c)
 static uint8_t pan_table[FX_NUM_PAN][FX_MAX_LEVEL + 1][2];  // [angle][distance][left,right]
 
 #ifdef N64_PROFILE
@@ -391,6 +392,8 @@ static int parse_wav(fx_voice_t *v, const uint8_t *ptr)
             v->numseg = 1;
             break;
         }
+        if (size > end - (off + 8))
+            break;                      // a broken file (off would wrap around)
         off += 8 + ((size + 1) & ~1);
     }
 
@@ -626,6 +629,7 @@ static void kill_voice(fx_voice_t *v)
         fading[ch] = 1;
         fade_pos[ch] = mixer_ch_get_pos(ch);
     }
+    n64_fx_ended_voice = v->handle;
     v->handle = 0;
     if (fx_callback)
         fx_callback(callbackval);
@@ -914,9 +918,18 @@ void n64_audio_poll(void)
         if (voices[i].handle && !mixer_ch_playing(i))
         {
             uint32_t callbackval = voices[i].callbackval;
+            n64_fx_ended_voice = voices[i].handle;
             voices[i].handle = 0;
             if (fx_callback)
                 fx_callback(callbackval);
+        }
+        // A stopped sound that has faded out: its channel is stopped too. (It
+        // was only when the slot was used again: a loop went on being mixed
+        // at volume 0, from memory the cache may have given to something else.)
+        if (!voices[i].handle && fading[i] && (!mixer_ch_playing(i) || fade_done(i)))
+        {
+            mixer_ch_stop(i);
+            fading[i] = 0;
         }
     }
     fx_limit(-1);   // (voices ended, or moved: FX_Pan3D, FX_SetPan)
@@ -1192,6 +1205,7 @@ int FX_PlayLoopedRaw(uint8_t *ptr, uint32_t length, char *loopstart,
     parsed.seg[0] = (fx_segment_t){ ptr, 0, length };
     parsed.resident = 0;
     parsed.gain = FX_STREAM_GAIN;
+    parsed.peak = FX_PEAK / 128.0f;
     parsed.numseg = 1;
     parsed.bits = 8;
     parsed.rate = rate;

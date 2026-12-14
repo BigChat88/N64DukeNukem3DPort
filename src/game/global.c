@@ -105,10 +105,10 @@ int current_menu;
 
 uint8_t  betaname[80];
 
-char level_names[44][33];
-char level_file_names[44][128];
-int32_t partime[44],designertime[44];
-char  volume_names[4][33] = { "L.A. MELTDOWN", "LUNAR APOCALYPSE", "SHRAPNEL CITY", "" }; // Names are not in 1.3 con files. MUST be in code.
+char level_names[MAXVOLUMES*11][33];
+char level_file_names[MAXVOLUMES*11][128];
+int32_t partime[MAXVOLUMES*11],designertime[MAXVOLUMES*11];
+char  volume_names[MAXVOLUMES][33] = { "L.A. MELTDOWN", "LUNAR APOCALYPSE", "SHRAPNEL CITY", "" }; // Names are not in 1.3 con files. MUST be in code.
 char  skill_names[5][33] = { "PIECE OF CAKE", "LET'S ROCK", "COME GET SOME", "DAMN I'M GOOD", "" };
 
 volatile int32_t checksume;
@@ -168,7 +168,7 @@ uint8_t  actortype[MAXTILES];
 uint8_t  display_mirror,typebuflen;
 char typebuf[41];
 
-char  music_fn[4][11][13];
+char  music_fn[MAXVOLUMES][11][13];
 uint8_t music_select;
 char  env_music_fn[4][13];
 uint8_t  rtsplaying;

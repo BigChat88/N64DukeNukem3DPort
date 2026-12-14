@@ -1950,8 +1950,13 @@ void _platform_init(int argc, char  **argv, const char  *title, const char  *ico
         joypad_inputs_t in;
         joypad_poll();
         in = joypad_get_inputs(JOYPAD_PORT_1);
-        stick_center_x = in.stick_x;
-        stick_center_y = in.stick_y;
+        // (Further off than a resting stick gets, it is being pushed: taken
+        // as the center, the player would walk or turn on its own all along.)
+        if (abs(in.stick_x) < STICK_DEADZONE && abs(in.stick_y) < STICK_DEADZONE)
+        {
+            stick_center_x = in.stick_x;
+            stick_center_y = in.stick_y;
+        }
     }
 }
 

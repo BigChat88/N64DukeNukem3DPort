@@ -586,7 +586,12 @@ extern uint8_t  *music_pointer;
 
 extern uint8_t  ipath[80],opath[80];
 
-extern char  music_fn[4][11][13];
+// Episodes: the 4 of the Atomic Edition and the one that tools/plugnpray.py adds
+// to the base GRP (Plug 'N' Pray, from Total Meltdown). Without it, the fifth
+// has no name: volume_names[4][0] == 0.
+#define MAXVOLUMES 5
+
+extern char  music_fn[MAXVOLUMES][11][13];
 extern uint8_t music_select;
 extern char  env_music_fn[4][13];
 extern short camsprite;
@@ -645,11 +650,11 @@ extern uint8_t  screencapt;
 extern short soundps[NUM_SOUNDS],soundpe[NUM_SOUNDS],soundvo[NUM_SOUNDS];
 extern uint8_t  soundpr[NUM_SOUNDS],soundm[NUM_SOUNDS];
 extern int32_t soundsiz[NUM_SOUNDS];
-extern char  level_names[44][33];
-extern int32_t partime[44],designertime[44];
-extern char  volume_names[4][33];
+extern char  level_names[MAXVOLUMES*11][33];
+extern int32_t partime[MAXVOLUMES*11],designertime[MAXVOLUMES*11];
+extern char  volume_names[MAXVOLUMES][33];
 extern char  skill_names[5][33];
-extern char  level_file_names[44][128];
+extern char  level_file_names[MAXVOLUMES*11][128];
 
 extern int32 SoundToggle,MusicToggle;
 extern short last_threehundred,lastsavedpos;

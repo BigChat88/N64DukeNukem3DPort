@@ -597,7 +597,13 @@ void readsavenames(void)
 			dummy != BYTEVERSION_27  &&
 			dummy != BYTEVERSION_28  &&
 			dummy != BYTEVERSION_116 &&
-			dummy != BYTEVERSION_117) continue;
+			dummy != BYTEVERSION_117)
+        {
+            // (It was left open: on the N64, the 40-50 KB of the save stayed
+            // in memory for good, for each one of another version.)
+            fclose(fil);
+            continue;
+        }
         // FIX_00092: corrupted saved files making the following saved files invisible (Bryzian)
 		dfread(&dummy,4,1,fil);
         dfread(&ud.savegame[i][0],19,1,fil);

@@ -13,6 +13,7 @@ which is also searched).
     python tools/pack_rom.py                  # every ROM gamedata/ allows
     python tools/pack_rom.py base             # only the base game
     python tools/pack_rom.py nwinter          # only gamedata/nwinter/
+    python tools/pack_rom.py path/to/mod      # the base game + Plug 'N' Pray
     python tools/pack_rom.py path/to/MYMAPS.zip --con MYMAPS.CON
 
 Game data (see gamedata/README.md):
@@ -20,6 +21,8 @@ Game data (see gamedata/README.md):
     gamedata/DUKE3D.GRP          base game: version 1.4 or 1.5
     gamedata/DUKE.RTS            optional (Remote Ridicule)
     gamedata/<name>/             one folder per expansion -> duke3d-<name>.z64
+    gamedata/<any name>/         optional: the Total Meltdown mod, whose Plug 'N'
+                                 Pray episode is then added to the base game
 
 Instead of DUKE3D.GRP, gamedata/ may hold a .zip with it inside. An expansion
 folder holds its GRP, its Sunstorm .SSI installer, its loose files, or a
@@ -44,6 +47,8 @@ import sys
 import tempfile
 import zipfile
 from pathlib import Path
+
+import plugnpray
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -212,9 +217,29 @@ def find_addons(gamedata: Path) -> list:
     for d in sorted(p for p in gamedata.iterdir() if p.is_dir()):
         if d.name.startswith(("_", ".")) or find_file(d, BASE_GRP):
             continue
+        if find_mod(d):
+            continue
         if any(p.is_file() for p in d.rglob("*")):
             found.append(d)
     return found
+
+
+def find_mod(folder: Path) -> Path | None:
+    """The Total Meltdown mod in folder or in one of its folders (as a zip of
+    it unpacks). It is no expansion: its Plug 'N' Pray episode goes into the
+    base game's ROM, see plugnpray.py."""
+    if folder.is_dir():
+        for d in [folder, *sorted(p for p in folder.iterdir() if p.is_dir())]:
+            if plugnpray.is_mod(d):
+                return d
+    return None
+
+
+def gamedata_mod(gamedata: Path) -> Path | None:
+    for d in sorted(p for p in gamedata.iterdir() if p.is_dir()):
+        if not d.name.startswith(("_", ".")) and find_mod(d):
+            return find_mod(d)
+    return None
 
 
 def addon_name(src: Path) -> str:
@@ -337,7 +362,7 @@ def pack(target: str, fs: Path, work: Path, out: Path, engine: Path, cfg: dict,
     return dest
 
 
-def build_rom(addon: Path | None, con: str | None, gamedata: Path, work: Path, out: Path,
+def build_rom(addon: Path | None, mod: Path | None, con: str | None, gamedata: Path, work: Path, out: Path,
               engine: Path, cfg: dict, tools: dict, soundfont: Path) -> Path:
     name = addon_name(addon) if addon else None
     target = f"{ROM_NAME}-{name.lower()}" if name else ROM_NAME
@@ -365,6 +390,12 @@ def build_rom(addon: Path | None, con: str | None, gamedata: Path, work: Path, o
         menubg = engine / "menubg" / f"{name.lower()}.sprite"
         if menubg.is_file():
             shutil.copyfile(menubg, fs / "menubg.sprite")
+    elif mod:
+        # The base game with a fifth episode.
+        full = tw / BASE_GRP
+        shutil.move(str(fs / BASE_GRP), full)
+        run_tool("plugnpray.py", mod, full, fs / BASE_GRP)
+        full.unlink()
 
     # Music: the songs of the GRPs (the add-on's after the game's: same names
     # replace them), played with the General MIDI soundfont.
@@ -431,13 +462,17 @@ def main() -> None:
 
     # (add-on path or None for the base game) per ROM
     roms: list = []
+    mod = gamedata_mod(gamedata)        # for the base game
     for t in args.targets or ["base"] + [str(d) for d in find_addons(gamedata)]:
         if t.lower() == "base":
             roms.append(None)
-        elif (gamedata / t).exists():
-            roms.append(gamedata / t)
-        elif Path(t).exists():
-            roms.append(Path(t).resolve())
+        elif (gamedata / t).exists() or Path(t).exists():
+            path = gamedata / t if (gamedata / t).exists() else Path(t).resolve()
+            if find_mod(path):
+                mod = find_mod(path)    # (the base game with it)
+                path = None
+            if path not in roms:
+                roms.append(path)
         else:
             die(f"{t}: not 'base', a folder of {gamedata} or an existing path")
     if args.con and sum(r is not None for r in roms) != 1:
@@ -464,7 +499,7 @@ def main() -> None:
                 die(f"{sf2}: missing")
             soundfont = convert_soundfont(sf2, work, tools["audioconv64"])
         for addon in roms:
-            built.append(build_rom(addon, args.con if addon else None, gamedata, work,
+            built.append(build_rom(addon, mod, args.con if addon else None, gamedata, work,
                                    args.out.resolve(), engine, cfg, tools, soundfont))
     finally:
         if args.keep_work:

@@ -6451,7 +6451,7 @@ void docheat(short k)
 	                            }
 							}
 
-                            if((volnume > 4)&&PLUTOPAK)
+                            if((volnume > (volume_names[4][0] ? 4 : 3))&&PLUTOPAK)
                             {
                                 ps[myconnectindex].cheat_phase = 0;
                                 KB_FlushKeyboardQueue();
@@ -8939,14 +8939,14 @@ int main(int argc,char  **argv)
                 if (totalclock - level_start > N64_TEST_LEVELSKIP * 120)
                 {
                     int v = ud.volume_number, l = ud.level_number, n;
-                    for (n = 0; n < 44; n++)
+                    for (n = 0; n < MAXVOLUMES*11; n++)
                     {
 #ifdef N64_TEST_LEVELCYCLE
                         // (make LEVELCYCLE=n: loops over the first n levels
                         // of the episode, to compare repeated visits)
                         if (++l >= N64_TEST_LEVELCYCLE) l = 0;
 #else
-                        if (++l >= 11) { l = 0; v = (v + 1) & 3; }
+                        if (++l >= 11) { l = 0; v = (v + 1) % MAXVOLUMES; }
 #endif
                         if (level_file_names[v*11+l][0])
                         {
@@ -10407,6 +10407,40 @@ void dobonus(uint8_t  bonusonly)
             for(t=0;t<64;t++) palto(0,0,0,t);
 
             break;
+
+#if PLATFORM_N64
+        case 4:     // Plug 'N' Pray (tools/plugnpray.py): it has no cutscenes
+
+            setview(0,0,xdim-1,ydim-1);
+
+            MUSIC_StopSong();
+            FX_StopAllSounds();
+            clearsoundlocks();
+            sound(ENDSEQVOL3SND4);
+
+            ps[myconnectindex].palette = palette;
+            palto(0,0,0,63);
+            clearview(0L);
+            menutext(160,60,0,0,"CONGRATULATIONS!");
+            menutext(160,60+16+16,0,0,"YOU HAVE COMPLETED");
+            menutext(160,60+16+16+16,0,0,volume_names[4]);
+            nextpage();
+
+            for(t=63;t>0;t-=3) palto(0,0,0,t);
+            KB_FlushKeyboardQueue();
+            while(!KB_KeyWaiting()) getpackets();
+            for(t=0;t<64;t+=3) palto(0,0,0,t);
+
+            clearview(0L);
+            nextpage();
+            palto(0,0,0,63);
+
+            FX_StopAllSounds();
+            clearsoundlocks();
+            KB_FlushKeyboardQueue();
+
+            break;
+#endif
 
         case 3:
 

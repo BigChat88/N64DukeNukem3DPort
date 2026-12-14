@@ -1318,7 +1318,7 @@ static int32_t n64_rdpscan(int32_t x1, int32_t x2,
             return x;
         }
 
-        col = lwal[x] + globalxpanning;
+        col = max(lwal[x] + globalxpanning, 0);
         if (col >= tileWidth)
         {
             if (xnice == 0)
@@ -3485,7 +3485,11 @@ int loadboard(char  *filename, int32_t *daposx, int32_t *daposy,
 #endif
 
     kread32(fil,&mapversion);
-    if (mapversion != 7L) return(-1);
+    if (mapversion != 7L)
+    {
+        kclose(fil);
+        return(-1);
+    }
 
     initspritelists();
 
@@ -5463,7 +5467,7 @@ static int n64_maskwallscan_rdp(int32_t x1, int32_t x2,
 
         if (y2 <= y1)
             continue;
-        col = lwal[x] + globalxpanning;
+        col = max(lwal[x] + globalxpanning, 0);
         if (col >= tileWidth)
         {
             if (xnice == 0)

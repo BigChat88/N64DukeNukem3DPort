@@ -65,7 +65,9 @@ void mixer_set_vol(float vol) {}
 void mixer_try_play(void) {}
 void mixer_ch_set_limits(int ch, int max_bits, float max_frequency, int max_buf_sz) {}
 void mixer_ch_play(int ch, waveform_t *wave) {}
-void mixer_ch_stop(int ch) {}
+static int stops[64];           // calls per channel
+static double sim_pos;          // position of every channel
+void mixer_ch_stop(int ch) { stops[ch]++; }
 bool mixer_ch_playing(int ch) { return true; }
 void mixer_ch_set_vol(int ch, float lvol, float rvol) {}
 void mixer_ch_set_freq(int ch, float frequency) {}
@@ -73,7 +75,7 @@ void mixer_ch_set_loop(int ch, bool loop) {}
 float mixer_ramp_linear(float start, float end, float u) { return start + (end - start) * u; }
 void mixer_ch_set_gain(int ch, float gain) {}
 void mixer_ch_set_vol_ramp(int ch, float lvol, float rvol, int duration) {}
-double mixer_ch_get_pos(int ch) { return 0; }
+double mixer_ch_get_pos(int ch) { return sim_pos; }
 int audio_get_frequency(void) { return 22050; }
 void mixer_ch_set_gain_ramp(int ch, float gain, int duration, mixer_ramp_fn_t curve, int started_ago) {}
 
@@ -391,6 +393,62 @@ static void test_not_resident(void)
         fail("a sound streamed from ROM was made resident");
 }
 
+// A chunk whose size makes the next one's offset wrap around: refused,
+// instead of read for ever.
+static void test_wav_broken_chunk(void)
+{
+    static uint8_t pcm[100], file[512];
+    fx_voice_t v;
+
+    make_pcm(pcm, sizeof(pcm), 30);
+    make_wav(file, 8, 11025, pcm, sizeof(pcm), 0, 0);
+    memcpy(file + 36, "junk", 4);
+    le32(file + 40, 0xFFFFFFF8u);   // back to this same chunk
+    if (parse_wav(&v, file))
+        fail("a WAV without data was parsed");
+}
+
+static int ended_count, ended_voice;
+static void on_end(int32_t num) { ended_count++; ended_voice = n64_fx_ended_voice; }
+
+// A stopped loop fades out and then frees its channel, and the game is told
+// once, and which one it was.
+static void test_stop(void)
+{
+    static uint8_t pcm[4000];
+    int h, other, ch;
+
+    make_pcm(pcm, sizeof(pcm), 31);
+    FX_Init(0, 8, 2, 16, 22050);
+    FX_SetCallBack(on_end);
+    sim_pos = 0;
+    other = FX_PlayRaw(pcm, sizeof(pcm), 22050, 0, 255, 255, 255, 1, 7);
+    h = FX_PlayLoopedRaw(pcm, sizeof(pcm), (char *)pcm, NULL, 22050, 0, 255, 255, 255, 1, 7);
+    if (other <= 0 || h <= 0)
+        fail("not played");
+    ch = voice_channel(get_voice(h));
+    if (voices[ch].peak != FX_PEAK / 128.0f)
+        fail("peak of a raw sound: %f", voices[ch].peak);
+    memset(stops, 0, sizeof(stops));
+    ended_count = 0;
+
+    FX_StopSound(h);
+    if (ended_count != 1 || ended_voice != h)
+        fail("callback: %d times, voice %d (stopped %d)", ended_count, ended_voice, h);
+    n64_audio_poll();
+    if (stops[ch])
+        fail("cut before its fade out");
+    sim_pos = 2 * FX_DECLICK;
+    n64_audio_poll();
+    n64_audio_poll();
+    if (stops[ch] != 1 || fading[ch])
+        fail("its channel was stopped %d times", stops[ch]);
+    if (!FX_SoundActive(other) || stops[voice_channel(get_voice(other))])
+        fail("the other sound was stopped too");
+    FX_StopAllSounds();
+    FX_SetCallBack(NULL);
+}
+
 static void run(const char *name, void (*test)(void))
 {
     int before = failures;
@@ -412,6 +470,8 @@ int main(void)
     run("voc_truncated", test_voc_truncated);
     run("resident", test_resident);
     run("not_resident", test_not_resident);
+    run("wav_broken_chunk", test_wav_broken_chunk);
+    run("stop", test_stop);
 
     printf("%s: %d failed\n", failures ? "FAILED" : "PASSED", failures);
     return failures ? 1 : 0;

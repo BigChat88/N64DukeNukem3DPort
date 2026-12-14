@@ -14,8 +14,11 @@ gamedata/
 │   ├── GAME.CON
 │   ├── USER.CON
 │   └── DEFS.CON
-└── dukedc/
-    └── DUKEDCPP.SSI
+├── dukedc/
+│   └── DUKEDCPP.SSI
+└── totalmeltdown/    optional: the Total Meltdown mod → fifth episode in duke3d.z64
+    ├── maps/
+    └── ...
 ```
 
 - Instead of `DUKE3D.GRP`, a `.zip` of your installation that contains it works too.
@@ -27,6 +30,11 @@ gamedata/
   Atomic Edition, which includes it) is supported, for the base game and as the base of the
   expansions. The packer refuses an older `DUKE3D.GRP` (1.3D or shareware, without
   episode 4).
+- Optional: the Total Meltdown mod for EDuke32, unpacked (the folder with its `maps/`,
+  `tiles/`, `sounds/`, `palettes/`, `cons/` and `defs/`), in a folder with any name. It is
+  not an expansion and gets no ROM of its own: its Plug 'N' Pray episode is added to
+  `duke3d.z64` as the fifth one. Remove the folder, or start its name with `_`, to go back
+  to the four original episodes. A mod kept elsewhere: `build.cmd path\to\mod`.
 - Folders whose name starts with `_`, or that have their own `DUKE3D.GRP`, are skipped
   (useful for keeping other versions).
 - Instead of its files, an expansion folder can hold its CD image (`.bin` with its `.cue`,

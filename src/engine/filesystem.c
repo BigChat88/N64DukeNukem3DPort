@@ -326,7 +326,7 @@ int32_t kopen4load(const char  *filename, int openOnlyFromGRP){
     
     //Search a free slot
 	newhandle = MAXOPENFILES-1;
-	while (openFiles[newhandle].used && newhandle >= 0)
+	while (newhandle >= 0 && openFiles[newhandle].used)
 		newhandle--;
 	
 
@@ -397,6 +397,8 @@ int32_t kread(int32_t handle, void *buffer, int32_t leng){
     
     //Adjust leng so we cannot read more than filesystem-cursor location.
     leng = min(leng,archive->filesizes[openFile->fd]-openFile->cursor);
+    if (leng <= 0)
+        return 0;   // (at the end, or past it)
     
     leng = read(archive->fileDescriptor,buffer,leng);
     
@@ -449,7 +451,7 @@ int32_t klseek(int32_t handle, int32_t offset, int whence){
 	
     switch(whence){
         case SEEK_SET: openFiles[handle].cursor = offset; break;
-        case SEEK_END: openFiles[handle].cursor = archive->filesizes[openFiles[handle].fd]; break;
+        case SEEK_END: openFiles[handle].cursor = archive->filesizes[openFiles[handle].fd] + offset; break;
         case SEEK_CUR: openFiles[handle].cursor += offset; break;
     }
     

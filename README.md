@@ -49,6 +49,22 @@ A folder can also hold the expansion's loose files, a single `.zip`, or its CD i
 itself. Details in
 [gamedata/README.md](gamedata/README.md).
 
+### Optional: Plug 'N' Pray as a fifth episode
+
+Duke Nukem: Total Meltdown (PlayStation) has an episode of 7 levels that the PC game does
+not. If `gamedata/` also holds the folder of the Total Meltdown mod for EDuke32, with any
+name (e.g. `gamedata/totalmeltdown/`), `duke3d.z64` gets that episode as its fifth one:
+**Plug 'N' Pray**, in the same episode menu as the other four.
+
+- Only the episode is taken from the mod: its levels, and the textures, enemies and sounds
+  that the PC game does not have. The four original episodes, the weapons and the rest of
+  the game stay the same. The music is that of episode 4 and there are no cutscenes.
+- The ROM grows from 49 to 54 MB.
+- Without the mod, `duke3d.z64` is the game with its four episodes, as always. The
+  expansions' ROMs do not change either way.
+- Adding or removing the episode changes the game's scripts, so the saved games of the
+  other ROM show up as empty slots.
+
 ## How to build the ROMs
 
 All you need is **[Python 3](https://www.python.org/downloads/)** in your `PATH`
@@ -93,6 +109,10 @@ built with `tools/vendor/bin/build-tools.sh` (see
   besides `DEFS.CON`/`USER.CON`. If it guesses wrong: `--con NAME.CON`.
 - The compiled game is the same for every ROM: an expansion's ROM carries its GRP in
   `rom:/addon/` and its name in `rom:/addon/ADDON.TXT`, which the game reads at boot.
+
+- Plug 'N' Pray is not an expansion ROM: `tools/plugnpray.py` adds its maps, art, sounds
+  and scripts to the base GRP, and the game shows the fifth episode when the scripts name it
+  (`definevolumename 4`).
 
 ## Building from source
 
