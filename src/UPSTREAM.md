@@ -114,6 +114,8 @@ marked with `PLATFORM_N64` / `N64`.
   walls and sectors in use; free sprites and actors zeroed; `dfwrite`/`dfread` keep the
   delta encoding but without the LZW (misaligned reads). Two slots (`N64_SAVE_SLOTS`):
   what the 128 KB hold.
+- `game/menues.c`: "SAVING..." and "LOADING..." are shown while a game is saved or loaded
+  (`n64_busy_message`), and the menus' questions name the controller's buttons (`YES_NO_TEXT`).
 - Settings on the N64 (`game/config.c`, `game/game.c`): there is no `DUKE3D.CFG`; the
   menu settings (volumes, brightness, screen size, aiming...) are kept in
   `save:/settings.dat`, written when the menus change page or close and something changed

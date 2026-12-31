@@ -3535,7 +3535,11 @@ void displayrooms(short snum,int32_t smoothratio)
             // Walls and sky of the main view drawn by the RDP (n64_columns.h),
             // not when the view is tilted (the tilted blit turns the 8-bit frame)
             // nor in low detail (the view is drawn into a tile).
-            n64_cols_begin(!(ud.screen_tilting && p->rotscrnang) && ud.detail);
+            // Nor for the picture of a save (screencapt): it goes into a tile, and
+            // the walls recorded for the view on screen must stay (beginning again
+            // forgot them: walls and sky went black for a frame in SAVE GAME).
+            if (!screencapt)
+                n64_cols_begin(!(ud.screen_tilting && p->rotscrnang) && ud.detail);
             // Back in high detail, the low detail view's tile can leave the
             // cache again (see below; the RDP is done with it by now).
             if (ud.detail && !(ud.screen_tilting && p->rotscrnang) && tiles[MAXTILES-2].lock == 255)
@@ -3543,7 +3547,8 @@ void displayrooms(short snum,int32_t smoothratio)
 #endif
             drawrooms(cposx,cposy,cposz,cang,choriz,sect);
 #if PLATFORM_N64
-            n64_cols_end();
+            if (!screencapt)
+                n64_cols_end();
 #endif
             PROF_END(PROF_DRAWROOMS);
         }

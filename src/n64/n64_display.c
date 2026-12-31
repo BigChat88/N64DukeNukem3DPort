@@ -979,9 +979,16 @@ int n64_menu_background_tile(const uint8_t *tile, int w, int h, const uint8_t *p
     if (!menubg_pixels)
     {
         menubg_pixels = memalign(64, N64_SCREEN_W * N64_SCREEN_H);
-        menubg_tlut = malloc_uncached(256 * sizeof(uint16_t));
-        if (!menubg_pixels || !menubg_tlut)
+        if (!menubg_pixels)
             return 0;
+        menubg_tlut = malloc_uncached(256 * sizeof(uint16_t));
+        if (!menubg_tlut)
+        {
+            // (Both or none: the next call only looks at menubg_pixels.)
+            free(menubg_pixels);
+            menubg_pixels = NULL;
+            return 0;
+        }
         menubg_surface = surface_make(menubg_pixels, FMT_CI8, N64_SCREEN_W, N64_SCREEN_H, N64_SCREEN_W);
     }
     if (tile != menubg_tile_src)
