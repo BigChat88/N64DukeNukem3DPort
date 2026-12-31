@@ -2517,7 +2517,12 @@ else
                     {
                         last_fifty = 1;
                         cmenu(350);
+#if !PLATFORM_N64
+                        // (On the N64 the next frame of the game still shows, with
+                        // this view: the weapon, drawn by the RDP over the frame,
+                        // came out over the status bar.)
                         setview(0,0,xdim-1,ydim-1);
+#endif
                     }
                     break;
                 case 2:
