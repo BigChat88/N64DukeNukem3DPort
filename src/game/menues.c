@@ -42,6 +42,10 @@ Prepared for public release: 03/21/2003 - Charlie Wiederhold, 3D Realms
 #include "n64_platform.h"
 int n64_addon_volumes(int *vols);
 static int n64_level_is_final(void);
+// The buttons that answer the menus' questions (see _handle_events).
+#define YES_NO_TEXT "A: YES   B: NO"
+#else
+#define YES_NO_TEXT "(Y/N)"
 #endif
 #if PLATFORM_N64
 static void n64_kdfread_thumbnail(uint8_t *tile, int32_t fil);
@@ -778,6 +782,20 @@ static void n64_dfwrite_hittype(FILE *fil)
 
 #if PLATFORM_N64
 /*
+ * Saving and loading take ~3 s with the screen still: shows the menu once
+ * more with a message on it first. Called from inside menus(), whose sprites
+ * so far go with this frame; what is left of the current one is not shown
+ * (it would come out without them).
+ */
+static void n64_busy_message(char *text)
+{
+    gametext(160,125,text,0,2+8+16);
+    nextpage();
+    n64_wait_rdp();     // (loadplayer writes the thumbnail it is drawing)
+    n64_skip_next_frame();
+}
+
+/*
  * The N64 has no keyboard to type the name of a save: picking a slot saves
  * there right away, named after it (DUKE1, DUKE2) unless it already has a
  * name, and goes back to the game.
@@ -785,6 +803,8 @@ static void n64_dfwrite_hittype(FILE *fil)
 static void n64_save_slot(int x)
 {
     int named = ud.savegame[x][0] != 0;
+
+    n64_busy_message("SAVING...");
 
     if (!named)
         sprintf(&ud.savegame[x][0], "DUKE%d", x + 1);
@@ -1851,7 +1871,7 @@ void menus(void)
             sprintf(text,"\"%s\"",ud.savegame[lastsavedpos]);
             gametext(160,99,text,0,2+8+16);
 
-            gametext(160,99+9,"(Y/N)",0,2+8+16);
+            gametext(160,99+9,YES_NO_TEXT,0,2+8+16);
 
 			_handle_events();
             if( KB_KeyPressed(sc_Escape) || KB_KeyPressed(sc_N) || RMB)
@@ -1885,6 +1905,9 @@ void menus(void)
                 }
                 else
                 {
+#if PLATFORM_N64
+                    n64_busy_message("LOADING...");
+#endif
                     c = loadplayer(lastsavedpos);
                     if(c == 0)
                         ps[myconnectindex].gm = MODE_GAME;
@@ -2030,7 +2053,7 @@ void menus(void)
             gametext(160,90,"LOAD game:",0,2+8+16);
             sprintf((char*)tempbuf,"\"%s\"",ud.savegame[current_menu-1000]);
             gametext(160,99,(char*)tempbuf,0,2+8+16);
-            gametext(160,99+9,"(Y/N)",0,2+8+16);
+            gametext(160,99+9,YES_NO_TEXT,0,2+8+16);
 
 			_handle_events();
             if( KB_KeyPressed(sc_Space) || KB_KeyPressed(sc_Enter) || KB_KeyPressed(sc_kpad_Enter) || KB_KeyPressed(sc_Y) || LMB )
@@ -2070,6 +2093,9 @@ void menus(void)
                 {
 					// FIX_00084: Various bugs in the load game (single player) option if ESC is hit or if wrong version 
 
+#if PLATFORM_N64
+                    n64_busy_message("LOADING...");
+#endif
                     c = loadplayer(lastsavedpos);
                     if(c == 0)
 					{
@@ -2137,7 +2163,7 @@ void menus(void)
             }
             probe(186,124,0,0);
             gametext(160,90,"ABORT this game?",0,2+8+16);
-            gametext(160,90+9,"(Y/N)",0,2+8+16);
+            gametext(160,90+9,YES_NO_TEXT,0,2+8+16);
 
             break;
 
@@ -2166,7 +2192,7 @@ void menus(void)
             dispnames();
 
             gametext(160,90,"OVERWRITE previous SAVED game?",0,2+8+16);
-            gametext(160,90+9,"(Y/N)",0,2+8+16);
+            gametext(160,90+9,YES_NO_TEXT,0,2+8+16);
 
 			_handle_events();
             if( KB_KeyPressed(sc_Space) || KB_KeyPressed(sc_Enter) || KB_KeyPressed(sc_kpad_Enter) || KB_KeyPressed(sc_Y) || LMB )
@@ -2491,7 +2517,12 @@ else
                     {
                         last_fifty = 1;
                         cmenu(350);
+#if !PLATFORM_N64
+                        // (On the N64 the next frame of the game still shows, with
+                        // this view: the weapon, drawn by the RDP over the frame,
+                        // came out over the status bar.)
                         setview(0,0,xdim-1,ydim-1);
+#endif
                     }
                     break;
                 case 2:
@@ -4188,7 +4219,7 @@ else
             c = 320>>1;
 
             gametext(c,90,"Are you sure you want to quit?",0,2+8+16);
-            gametext(c,99,"(Y/N)",0,2+8+16);
+            gametext(c,99,YES_NO_TEXT,0,2+8+16);
 
 			_handle_events();
             if( KB_KeyPressed(sc_Space) || KB_KeyPressed(sc_Enter) || KB_KeyPressed(sc_kpad_Enter) || KB_KeyPressed(sc_Y) || LMB )
@@ -4214,7 +4245,7 @@ else
 		case 503:
             c = 320>>1;
             gametext(c,90,"Quit to Title?",0,2+8+16);
-            gametext(c,99,"(Y/N)",0,2+8+16);
+            gametext(c,99,YES_NO_TEXT,0,2+8+16);
 
 			_handle_events();
             if( KB_KeyPressed(sc_Space) || KB_KeyPressed(sc_Enter) || KB_KeyPressed(sc_kpad_Enter) || KB_KeyPressed(sc_Y) || LMB )
